@@ -42,8 +42,8 @@ Output: Updated background.js with reapplyAllThemes() and idle listener, updated
 </objective>
 
 <execution_context>
-@/Users/ac/.config/claude/get-shit-done/workflows/execute-plan.md
-@/Users/ac/.config/claude/get-shit-done/templates/summary.md
+@~/.config/claude/get-shit-done/workflows/execute-plan.md
+@~/.config/claude/get-shit-done/templates/summary.md
 </execution_context>
 
 <context>
@@ -103,7 +103,7 @@ browser.idle.onStateChanged.addListener((state) => {
 Use the exact theme update structure from the existing `applyTheme` method (frame, tab_background_text, toolbar, toolbar_text + color_scheme: "system").
   </action>
   <verify>
-    <automated>grep -c "reapplyAllThemes" /Users/ac/_sync/ac-devops/_projects/Infra/Colorful-window-theme/background.js && grep -c "idle.onStateChanged" /Users/ac/_sync/ac-devops/_projects/Infra/Colorful-window-theme/background.js && grep "setTimeout(reapplyAllThemes, 2000)" /Users/ac/_sync/ac-devops/_projects/Infra/Colorful-window-theme/background.js</automated>
+    <automated>grep -c "reapplyAllThemes" ~/_sync/ac-devops/_projects/Infra/Colorful-window-theme/background.js && grep -c "idle.onStateChanged" ~/_sync/ac-devops/_projects/Infra/Colorful-window-theme/background.js && grep "setTimeout(reapplyAllThemes, 2000)" ~/_sync/ac-devops/_projects/Infra/Colorful-window-theme/background.js</automated>
   </verify>
   <done>reapplyAllThemes() function exists with sequential 200ms-delayed loop, idle.onStateChanged listener registered with 2s initial delay on 'active' state</done>
 </task>

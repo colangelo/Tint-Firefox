@@ -14,8 +14,29 @@ test:
     uv run -q --script tests/global-theme-repro/run.py
 
 # Lint the extension with web-ext (same check CI runs)
-lint:
+lint: lint-paths
     npx --yes web-ext@latest lint --source-dir .
+
+# Fail if a tracked file contains a real absolute home path (public repo)
+lint-paths:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Keyed on the RUNTIME home/username, never a literal.
+    if git grep -nI -F -e "$HOME" -e "/Users/$(id -un)" -- . ; then
+      echo "error: tracked file contains a real home path; use a relative path, \$HOME or ~" >&2
+      exit 1
+    fi
+
+# Lint, then run the regression test
+check: lint test
+
+# Check the docs/ OKF bundle conforms
+docs-check:
+    uv run -q --no-project --with pyyaml python -B "$HOME/_sync/dev/CONTEXT/tools/okf/okf.py" check docs
+
+# Regenerate docs/index.md (read the diff for deletions)
+docs-index:
+    uv run -q --no-project --with pyyaml python -B "$HOME/_sync/dev/CONTEXT/tools/okf/okf.py" index docs
 
 # Submit the current source to AMO (listed channel). Creds pulled from 1Password.
 # Reads op:// references from gitignored .amo.env; never writes secrets to disk.

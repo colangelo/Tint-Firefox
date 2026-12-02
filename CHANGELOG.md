@@ -2,6 +2,11 @@
 
 All notable changes to Tint (formerly Colorful Windows Enhanced) are documented here.
 
+## [5.2.1] - 2026-12-02
+
+### Fixed
+- **Windows turning black with Dark Reader**: when another extension changes the global browser theme (Dark Reader's "Change browser theme", re-sent on each dark/light switch), Firefox drops every per-window theme. Tint now repaints its window colours right after (a-layer/tint#2)
+
 ## [5.2.0] - 2026-06-23
 
 ### Changed

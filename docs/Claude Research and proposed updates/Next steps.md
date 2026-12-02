@@ -1,3 +1,12 @@
+---
+type: proposal
+title: "Next steps for the window colour extension"
+description: "Proposed optimizations and a color-picker enhancement for the original Colorful Windows extension."
+tags: [proposal, performance, color-picker]
+generated: { by: tint/claude-sonnet-5-5, at: 2026-12-02T12:00:00+01:00 }
+status: draft
+---
+
 # Next steps
 
 Now that I can see the actual code, I have a much better understanding of what this Firefox addon does! It's a beautifully simple extension that assigns different colors to each Firefox window to help differentiate them. Let me analyze the current implementation and provide specific optimization strategies.

@@ -1,3 +1,11 @@
+---
+type: spec
+title: "Popup UI with accordion design"
+description: "Plan to redesign the color picker as a browser action popup with collapsible accordion sections."
+tags: [popup, ui, spec]
+generated: { by: tint/claude-sonnet-5-5, at: 2026-12-02T12:00:00+01:00 }
+---
+
 # Plan: Popup UI with Accordion Design
 
 ## Summary

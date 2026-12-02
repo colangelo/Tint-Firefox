@@ -66,18 +66,7 @@ class ThemeManager {
             this.windowThemes.set(windowId, theme);
         }
 
-        await browser.theme.update(windowId, {
-            colors: {
-                frame: color,
-                tab_background_text: textColor,
-                toolbar: color,
-                toolbar_text: textColor
-                // Removed toolbar_field properties to keep address bar default
-            },
-            properties: {
-                color_scheme: "system"  // Keep popup following system dark/light preference
-            }
-        });
+        await paintWindow(windowId, color, textColor);
 
         // Persist color for this window across restarts
         await browser.sessions.setWindowValue(windowId, 'tintColor', color);
@@ -123,6 +112,21 @@ class ThemeManager {
 // Initialize theme manager
 const themeManager = new ThemeManager();
 
+function paintWindow(windowId, color, textColor) {
+    return browser.theme.update(windowId, {
+        colors: {
+            frame: color,
+            tab_background_text: textColor,
+            toolbar: color,
+            toolbar_text: textColor
+            // No toolbar_field properties: keep the address bar default
+        },
+        properties: {
+            color_scheme: "system"  // Keep popup following system dark/light preference
+        }
+    });
+}
+
 // Message handler for color picker (popup and full-page color picker)
 browser.runtime.onMessage.addListener(async (message, sender) => {
     if (message.action === 'setWindowColor') {
@@ -167,17 +171,7 @@ async function reapplyAllThemes() {
         // Check in-memory custom colors first
         const custom = themeManager.customColors.get(window.id);
         if (custom) {
-            await browser.theme.update(window.id, {
-                colors: {
-                    frame: custom.color,
-                    tab_background_text: custom.textColor,
-                    toolbar: custom.color,
-                    toolbar_text: custom.textColor
-                },
-                properties: {
-                    color_scheme: "system"
-                }
-            });
+            await paintWindow(window.id, custom.color, custom.textColor);
             await new Promise(r => setTimeout(r, 200));
             continue;
         }
@@ -185,18 +179,7 @@ async function reapplyAllThemes() {
         // Check in-memory tracked themes
         const tracked = themeManager.windowThemes.get(window.id);
         if (tracked) {
-            const textColor = themeManager.calculateContrastColor(tracked.color);
-            await browser.theme.update(window.id, {
-                colors: {
-                    frame: tracked.color,
-                    tab_background_text: textColor,
-                    toolbar: tracked.color,
-                    toolbar_text: textColor
-                },
-                properties: {
-                    color_scheme: "system"
-                }
-            });
+            await paintWindow(window.id, tracked.color, themeManager.calculateContrastColor(tracked.color));
             await new Promise(r => setTimeout(r, 200));
             continue;
         }
@@ -234,4 +217,15 @@ browser.idle.onStateChanged.addListener((state) => {
     if (state === 'active') {
         setTimeout(reapplyAllThemes, 2000);
     }
+});
+
+// Another extension's GLOBAL theme.update/reset (e.g. Dark Reader's "Change browser
+// theme", re-sent on every dark/light switch) makes Firefox drop every per-window
+// theme. A global change arrives here without a windowId; our own per-window
+// updates carry one, so they never retrigger this.
+let globalThemeTimer = null;
+browser.theme.onUpdated.addListener(({ windowId }) => {
+    if (windowId) return;
+    clearTimeout(globalThemeTimer);
+    globalThemeTimer = setTimeout(reapplyAllThemes, 300);
 });

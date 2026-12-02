@@ -13,3 +13,4 @@ web-ext-artifacts/
 # Local secrets / notes (never commit)
 .amo.env
 CLAUDE.local.md
+.amo-upload-uuid

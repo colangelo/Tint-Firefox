@@ -9,6 +9,10 @@ default:
 package:
     ./package.sh
 
+# Regression check: global theme changes (Dark Reader) must not strip window colours
+test:
+    uv run -q --script tests/global-theme-repro/run.py
+
 # Lint the extension with web-ext (same check CI runs)
 lint:
     npx --yes web-ext@latest lint --source-dir .

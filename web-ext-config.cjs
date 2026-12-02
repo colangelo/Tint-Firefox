@@ -18,5 +18,6 @@ module.exports = {
     '*.zip',
     '*-source.zip',
     'web-ext-artifacts/**',
+    'tests/**',
   ],
 };

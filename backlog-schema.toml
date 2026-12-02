@@ -1,0 +1,11 @@
+# Tint backlog schema: extends the gitea-backlog general vocabulary.
+# "Done" = the issue is closed, never a label.
+
+[schema]
+version = 1
+extends = "general"
+
+[scopes.area]
+exclusive = false
+color = "#1d76db"
+values = ["background", "popup", "packaging", "ci", "docs"]

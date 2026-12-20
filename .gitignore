@@ -14,3 +14,7 @@ web-ext-artifacts/
 .amo.env
 CLAUDE.local.md
 .amo-upload-uuid
+
+# Local paths and planning notes (kept out of the public repo)
+.env
+.planning/

@@ -1,6 +1,10 @@
 # Colorful Windows Enhanced - Project Management
 # Run `just` to see available recipes
 
+# Local paths live in the gitignored .env (OKF_PY = path to the OKF tool's okf.py)
+set dotenv-load
+okf_py := env("OKF_PY", "okf.py")
+
 # Default recipe - show help
 default:
     @just --list
@@ -32,11 +36,11 @@ check: lint test
 
 # Check the docs/ OKF bundle conforms
 docs-check:
-    uv run -q --no-project --with pyyaml python -B "$HOME/_sync/dev/CONTEXT/tools/okf/okf.py" check docs
+    uv run -q --no-project --with pyyaml python -B "{{okf_py}}" check docs
 
 # Regenerate docs/index.md (read the diff for deletions)
 docs-index:
-    uv run -q --no-project --with pyyaml python -B "$HOME/_sync/dev/CONTEXT/tools/okf/okf.py" index docs
+    uv run -q --no-project --with pyyaml python -B "{{okf_py}}" index docs
 
 # Submit the current source to AMO (listed channel). Creds pulled from 1Password.
 # Reads op:// references from gitignored .amo.env; never writes secrets to disk.

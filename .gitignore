@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Build artifacts
+*.xpi
+*-source.zip
+web-ext-artifacts/
+
+# Local secrets / notes (never commit)
+.amo.env
+CLAUDE.local.md
+.amo-upload-uuid
+
+# Local paths and planning notes (kept out of the public repo)
+.env
+.planning/

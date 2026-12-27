@@ -1,0 +1,41 @@
+name: Build & Release
+
+# Tag v* → lint, build the extension package, and publish a GitHub Release with
+# the packaged .zip attached. Submitting to addons.mozilla.org is a separate,
+# manual step (`just submit`); this workflow never signs or submits.
+#
+# Actions are pinned to a commit; the comment names the release.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Lint, build, release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 'lts/*'
+
+      - name: Lint extension
+        run: npx --yes web-ext@latest lint --source-dir .
+
+      - name: Build package
+        run: npx --yes web-ext@latest build --source-dir . --artifacts-dir web-ext-artifacts --overwrite-dest
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          files: web-ext-artifacts/*.zip
+          generate_release_notes: true

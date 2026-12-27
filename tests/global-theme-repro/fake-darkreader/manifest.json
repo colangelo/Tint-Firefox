@@ -1,0 +1,9 @@
+{
+  "manifest_version": 2,
+  "name": "Fake Dark Reader (Tint test helper)",
+  "version": "1.0",
+  "description": "Test-only: reproduces Dark Reader's 'Change browser theme' global theme.update.",
+  "browser_specific_settings": { "gecko": { "id": "fake-darkreader@tint.test" } },
+  "permissions": ["theme", "tabs"],
+  "background": { "scripts": ["background.js"] }
+}

@@ -53,10 +53,13 @@ class ThemeManager {
 
     async applyTheme(windowId, customColor = null) {
         let color, textColor = '#111';
+
+        // The window gives back the theme it had, or that theme counts as in use for good
+        this.freeTheme(windowId);
         
         if (customColor) {
             color = customColor;
-            textColor = this.calculateContrastColor(color);
+            textColor = ColorUtils.getAccessibleTextColor(color);
             this.customColors.set(windowId, { color, textColor });
         } else {
             const theme = this.getNextTheme();
@@ -79,33 +82,6 @@ class ThemeManager {
             this.windowThemes.delete(windowId);
         }
         this.customColors.delete(windowId);
-    }
-
-    // Calculate optimal contrast color for text with enhanced algorithm
-    calculateContrastColor(hexColor) {
-        const rgb = this.hexToRgb(hexColor);
-        const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
-        
-        // Enhanced contrast calculation with better threshold
-        // Use WCAG-inspired calculation for better readability
-        return luminance > 0.179 ? '#000000' : '#ffffff';
-    }
-
-    hexToRgb(hex) {
-        // Remove # if present
-        hex = hex.replace('#', '');
-        
-        // Expand shorthand hex (e.g., "ddd" to "dddddd")
-        if (hex.length === 3) {
-            hex = hex.split('').map(char => char + char).join('');
-        }
-        
-        const result = /^([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-        return result ? {
-            r: parseInt(result[1], 16),
-            g: parseInt(result[2], 16),
-            b: parseInt(result[3], 16)
-        } : null;
     }
 }
 
@@ -179,7 +155,7 @@ async function reapplyAllThemes() {
         // Check in-memory tracked themes
         const tracked = themeManager.windowThemes.get(window.id);
         if (tracked) {
-            await paintWindow(window.id, tracked.color, themeManager.calculateContrastColor(tracked.color));
+            await paintWindow(window.id, tracked.color, ColorUtils.getAccessibleTextColor(tracked.color));
             await new Promise(r => setTimeout(r, 200));
             continue;
         }

@@ -57,7 +57,7 @@ There is nothing to compile: Firefox runs the files as they are. With [just](htt
 
 ```bash
 just lint      # web-ext lint, the same check the release workflow runs
-just test      # headless Firefox: window colours survive another extension's theme change
+just test      # readable text on every colour; colours survive another extension's theme change (headless Firefox)
 just package   # build the .xpi and the source archive
 ```
 

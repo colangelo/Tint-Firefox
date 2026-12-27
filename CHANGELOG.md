@@ -2,6 +2,16 @@
 
 All notable changes to Tint (formerly Colorful Windows Enhanced) are documented here.
 
+## [5.3.1] - 2026-12-27
+
+### Fixed
+- **Unreadable text on darker colours**: tab and toolbar text is now black or white, whichever contrasts more with the window colour. Dark greys, blues and purples (for example `#2d3436`, `#4834d4`, `#555555`) used to get black text
+- **Automatic colours running out of turn**: picking a colour for a window and resetting it left the old automatic colour counted as in use until Firefox restarted, so it came up less often
+
+### Changed
+- **License in the package**: the add-on package now carries the MIT `LICENSE`, with the notice for the original Colorful Windows code
+- **Release workflow**: `web-ext` pinned to an exact version
+
 ## [5.3.0] - 2026-12-27
 
 ### Changed

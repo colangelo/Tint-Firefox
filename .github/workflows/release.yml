@@ -4,7 +4,9 @@ name: Build & Release
 # the packaged .zip attached. Submitting to addons.mozilla.org is a separate,
 # manual step (`just submit`); this workflow never signs or submits.
 #
-# Actions are pinned to a commit; the comment names the release.
+# Actions are pinned to a commit; the comment names the release. web-ext is pinned
+# to an exact version because it runs in a job that can write to the repository:
+# bump it here and in the justfile together.
 
 on:
   push:
@@ -29,10 +31,10 @@ jobs:
           node-version: 'lts/*'
 
       - name: Lint extension
-        run: npx --yes web-ext@latest lint --source-dir .
+        run: npx --yes web-ext@10.10.0 lint --source-dir .
 
       - name: Build package
-        run: npx --yes web-ext@latest build --source-dir . --artifacts-dir web-ext-artifacts --overwrite-dest
+        run: npx --yes web-ext@10.10.0 build --source-dir . --artifacts-dir web-ext-artifacts --overwrite-dest
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1

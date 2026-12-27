@@ -21,6 +21,7 @@ zip -r "$XPI_NAME" \
   popup.js \
   color-utils.js \
   icons/ \
+  LICENSE \
   -x "*.DS_Store" "icons/src/*"
 
 # Create source.zip for code review

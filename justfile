@@ -4,6 +4,9 @@
 # Internal recipes (docs bundle); not in the public copy
 import? 'internal.just'
 
+# Exact version: `submit` runs it with the AMO key. Bump with .github/workflows/release.yml
+web_ext := "web-ext@10.10.0"
+
 # Default recipe - show help
 default:
     @just --list
@@ -12,13 +15,14 @@ default:
 package:
     ./package.sh
 
-# Regression check: global theme changes (Dark Reader) must not strip window colours
+# Regression checks: text contrast and theme counting (Node), then global theme changes (Dark Reader) in headless Firefox
 test:
+    node tests/theme-logic.cjs
     uv run -q --script tests/global-theme-repro/run.py
 
 # Lint the extension with web-ext (same check CI runs)
 lint: lint-paths
-    npx --yes web-ext@latest lint --source-dir .
+    npx --yes {{web_ext}} lint --source-dir .
 
 # Fail if a tracked file contains a real absolute home path (public repo)
 lint-paths:

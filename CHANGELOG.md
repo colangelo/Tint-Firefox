@@ -2,6 +2,12 @@
 
 All notable changes to Tint (formerly Colorful Windows Enhanced) are documented here.
 
+## [5.3.2] - 2026-12-27
+
+### Fixed
+- **Reopened windows keep their colour**: a window brought back with Reopen Closed Window or Restore Previous Session used to get a new colour, even if you had picked the old one. One exception remains: Restore Previous Session puts one window's tabs into the window that is already open, and that one keeps its new colour
+- **Repeated colours after a restart or an update**: windows with an automatic colour were restored as if you had picked it, so Tint no longer counted that colour as in use and could give it to a new window too. Windows coloured by 5.3.1 or older keep their colour and still count as picked
+
 ## [5.3.1] - 2026-12-27
 
 ### Fixed

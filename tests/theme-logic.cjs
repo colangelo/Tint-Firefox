@@ -1,5 +1,5 @@
 // Regression checks for background.js without a browser: readable text on every window colour, and a theme usage count
-// that matches the open windows. Loads the scripts the manifest lists, in order. Run: node tests/theme-logic.cjs
+// that matches the open windows, also after a restart. Loads the scripts the manifest lists, in order. Run: node tests/theme-logic.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,20 +11,29 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const painted = new Map();   // windowId -> colours of the last theme.update
 const on = {};               // event name -> listener
 const event = (name) => ({ addListener: (fn) => { on[name] = fn; } });
-const context = vm.createContext({
-  setTimeout, clearTimeout,
-  browser: {
-    theme: { update: async (id, theme) => { painted.set(id, theme.colors); }, onUpdated: event('themeUpdated') },
-    sessions: { setWindowValue: async () => {}, removeWindowValue: async () => {}, getWindowValue: async () => {} },
-    runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
-    windows: { onCreated: event('created'), onRemoved: event('removed'), getAll: async () => [] },
-    idle: { onStateChanged: event('idle') },
+const saved = new Map();     // what Firefox keeps per window over a restart: windowId -> { key: value }
+let open = [];               // ids of the open windows
+const browser = {
+  theme: { update: async (id, theme) => { painted.set(id, theme.colors); }, onUpdated: event('themeUpdated') },
+  sessions: {
+    setWindowValue: async (id, key, value) => { saved.set(id, { ...saved.get(id), [key]: value }); },
+    getWindowValue: async (id, key) => saved.get(id)?.[key],
+    removeWindowValue: async (id, key) => { delete saved.get(id)?.[key]; },
   },
-});
-for (const file of JSON.parse(read('manifest.json')).background.scripts) {
-  vm.runInContext(read(file), context, { filename: file });
+  runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
+  windows: { onCreated: event('created'), onRemoved: event('removed'), getAll: async () => open.map((id) => ({ id })) },
+  idle: { onStateChanged: event('idle') },
+};
+let themes;
+// A fresh start of the background scripts, as after a browser restart: only `saved` survives
+function start() {
+  const context = vm.createContext({ setTimeout, clearTimeout, browser });
+  for (const file of JSON.parse(read('manifest.json')).background.scripts) {
+    vm.runInContext(read(file), context, { filename: file });
+  }
+  themes = vm.runInContext('themeManager.themes', context);
 }
-const themes = vm.runInContext('themeManager.themes', context);
+start();
 const inUse = () => themes.reduce((sum, theme) => sum + theme.usage, 0);
 
 // WCAG 2 contrast ratio, written out here so the check does not trust the code it checks
@@ -64,5 +73,34 @@ const contrast = (a, b) => {
   }
   on.removed(2);
   assert.equal(inUse(), 0, 'a closed window still holds a colour');
-  console.log(`PASS: readable text on ${colours.size} colours; theme count follows the windows`);
+
+  // Restart with an automatic window (3), a picked one (4), one saved by 5.3.1, which kept only the colour (5), and new ones
+  const colour = (windowId) => on.message({ action: 'getWindowColor', windowId });
+  await on.created({ id: 3 });
+  const automatic = (await colour(3)).color;
+  await on.message({ action: 'setWindowColor', windowId: 4, color: '#123456' });
+  saved.set(5, { tintColor: themes.find((theme) => theme.color !== automatic).color });
+  const old = saved.get(5).tintColor;
+  open = [100, 3, 4, 5, ...Array.from({ length: 30 }, (_, i) => 101 + i)];
+  start();
+  await on.startup();
+  const same = (actual, expected, message) => assert.deepEqual({ ...actual }, expected, message);
+  same(await colour(3), { color: automatic, isCustom: false }, 'an automatic colour must still be automatic after a restart');
+  same(await colour(4), { color: '#123456', isCustom: true }, 'a picked colour must still be picked after a restart');
+  same(await colour(5), { color: old, isCustom: true }, 'a colour saved by 5.3.1 must stay as it is');
+  assert.equal(inUse(), 32, 'after a restart every automatic window counts, and no other');
+  assert.equal(Math.max(...themes.map((theme) => theme.usage)), 1, 'a new window got the colour of a restored one');
+
+  // A reopened window has a new id and its old saved values; one that is really new has none
+  [...open].forEach((id) => on.removed(id));
+  saved.clear();
+  saved.set(200, { tintColor: '#123456', tintAutomatic: false });
+  saved.set(201, { tintColor: automatic, tintAutomatic: true });
+  for (const id of [200, 201, 202]) await on.created({ id });
+  same(await colour(200), { color: '#123456', isCustom: true }, 'a reopened window must keep its picked colour');
+  assert.equal(painted.get(200).frame, '#123456', 'a reopened window must be painted in its picked colour');
+  same(await colour(201), { color: automatic, isCustom: false }, 'a reopened window must keep its automatic colour');
+  assert.notEqual((await colour(202)).color, automatic, 'a new window got the colour of a reopened one');
+  assert.equal(inUse(), 2, 'reopened and new automatic windows count once each');
+  console.log(`PASS: readable text on ${colours.size} colours; theme count follows the windows, also after a restart or a reopen`);
 })().catch((error) => { console.error('FAIL:', error.message); process.exit(1); });

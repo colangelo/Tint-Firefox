@@ -51,7 +51,8 @@ class ThemeManager {
         return selected;
     }
 
-    async applyTheme(windowId, customColor = null) {
+    // customColor: a colour the user picked. automaticTheme: the theme to give an automatic window back; none = the next one
+    async applyTheme(windowId, customColor = null, automaticTheme = null) {
         let color, textColor = '#111';
 
         // The window gives back the theme it had, or that theme counts as in use for good
@@ -62,7 +63,7 @@ class ThemeManager {
             textColor = ColorUtils.getAccessibleTextColor(color);
             this.customColors.set(windowId, { color, textColor });
         } else {
-            const theme = this.getNextTheme();
+            const theme = automaticTheme ?? this.getNextTheme();
             color = theme.color;
             theme.usage++;
             theme.lastUsed = Date.now();
@@ -73,6 +74,18 @@ class ThemeManager {
 
         // Persist color for this window across restarts
         await browser.sessions.setWindowValue(windowId, 'tintColor', color);
+        await browser.sessions.setWindowValue(windowId, 'tintAutomatic', !customColor);
+    }
+
+    // Give a window its saved colour back, as automatic or picked, whichever it was. False if it has none.
+    async restoreTheme(windowId) {
+        const color = await browser.sessions.getWindowValue(windowId, 'tintColor');
+        if (!color) return false;
+        // Up to 5.3.1 only the colour was saved: those count as picked, which never changes a colour someone chose
+        const automatic = await browser.sessions.getWindowValue(windowId, 'tintAutomatic');
+        const theme = automatic ? this.themes.find(t => t.color === color) : null;
+        await this.applyTheme(windowId, theme ? null : color, theme);
+        return true;
     }
 
     freeTheme(windowId) {
@@ -132,8 +145,11 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
 });
 
 // Window event handlers
-browser.windows.onCreated.addListener(window => {
-    themeManager.applyTheme(window.id);
+browser.windows.onCreated.addListener(async window => {
+    // A reopened window, or one from "Restore Previous Session", comes back with its saved colour
+    if (!await themeManager.restoreTheme(window.id)) {
+        await themeManager.applyTheme(window.id);
+    }
 });
 
 browser.windows.onRemoved.addListener(windowId => {
@@ -161,9 +177,7 @@ async function reapplyAllThemes() {
         }
 
         // Fall back to session storage
-        const savedColor = await browser.sessions.getWindowValue(window.id, 'tintColor');
-        if (savedColor) {
-            await themeManager.applyTheme(window.id, savedColor);
+        if (await themeManager.restoreTheme(window.id)) {
             await new Promise(r => setTimeout(r, 200));
         }
     }
@@ -172,17 +186,9 @@ async function reapplyAllThemes() {
 // Startup handlers
 async function initializeAllWindows() {
     const windows = await browser.windows.getAll();
-    await Promise.all(windows.map(async (window) => {
-        // Check for persisted color from previous session
-        const savedColor = await browser.sessions.getWindowValue(window.id, 'tintColor');
-        if (savedColor) {
-            // Restore the saved color
-            await themeManager.applyTheme(window.id, savedColor);
-        } else {
-            // Assign new color
-            await themeManager.applyTheme(window.id);
-        }
-    }));
+    // Saved colours first, so that a window without one does not get a colour another window is about to take back
+    const restored = await Promise.all(windows.map(window => themeManager.restoreTheme(window.id)));
+    await Promise.all(windows.filter((_, i) => !restored[i]).map(window => themeManager.applyTheme(window.id)));
 }
 
 browser.runtime.onStartup.addListener(initializeAllWindows);

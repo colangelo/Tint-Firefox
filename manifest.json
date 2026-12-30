@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Tint (formerly Colorful Windows Enhanced)",
-  "version": "5.3.4",
+  "version": "5.3.5",
   "description": "Dynamic colorful firefox windows with custom color picker and expanded color palette.",
   "homepage_url": "https://github.com/colangelo/Tint-Firefox",
   "browser_specific_settings": {
@@ -45,16 +45,9 @@
     "default_title": "Tint - Window Color"
   },
   "permissions": [
-    "tabs",
     "theme",
     "storage",
     "sessions",
     "idle"
-  ],
-  "web_accessible_resources": [
-    "popup.html",
-    "popup.css",
-    "popup.js",
-    "color-utils.js"
   ]
 }

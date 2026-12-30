@@ -145,11 +145,16 @@ function paintWindow(windowId, color) {
     });
 }
 
-// Give a window its saved colour, or the next automatic one if it has none
-async function colourWindow(windowId) {
-    if (!await themeManager.restoreTheme(windowId)) {
-        await themeManager.applyTheme(windowId);
+// Give a window its saved colour, or the next automatic one if it has none. Once, also when a new window and Tint's own
+// tab that was just moved into it ask at the same time
+const colouring = new Map();   // windowId -> promise
+function colourWindow(windowId) {
+    if (!colouring.has(windowId)) {
+        colouring.set(windowId, themeManager.restoreTheme(windowId)
+            .then(restored => restored || themeManager.applyTheme(windowId))
+            .finally(() => colouring.delete(windowId)));
     }
+    return colouring.get(windowId);
 }
 
 // Message handler for color picker (popup and full-page color picker)
@@ -198,7 +203,8 @@ function checkReusedWindow(windowId) {
     }, 100);
 }
 browser.tabs.onCreated.addListener(tab => checkReusedWindow(tab.windowId));
-browser.tabs.onUpdated.addListener((tabId, change, tab) => checkReusedWindow(tab.windowId), { properties: ['url'] });
+// status and not url: a changed address is told only to add-ons with the tabs permission
+browser.tabs.onUpdated.addListener((tabId, change, tab) => checkReusedWindow(tab.windowId), { properties: ['status'] });
 
 browser.windows.onRemoved.addListener(windowId => {
     themeManager.freeTheme(windowId);
@@ -254,3 +260,7 @@ browser.theme.onUpdated.addListener(({ windowId }) => {
     // No pause: every window has the other theme until its turn
     globalThemeTimer = setTimeout(() => reapplyAllThemes(), 300);
 });
+
+// Up to 5.3.4 the popup kept its state in storage.local under window ids, which Firefox gives out again after a restart:
+// nobody can tell any more which window an entry belongs to
+browser.runtime.onInstalled.addListener(() => browser.storage.local.clear());

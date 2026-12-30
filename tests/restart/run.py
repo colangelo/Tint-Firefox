@@ -6,7 +6,8 @@
 """Regression check: picked and automatic colours survive every way Tint can start again.
 
 In headless Firefox, two throwaway profiles side by side:
-  restarts   a real Firefox restart that brings the windows back, then one followed by Restore Previous Session
+  restarts   a real Firefox restart that brings the windows back, then one followed by Restore Previous Session; also
+             that the popup's own state stays with its window
   live       Tint off and on, allowed in private windows, its process killed, updated, all with windows open
 After each step every window must be painted in its saved colour and be picked or automatic as before; then the toolbar
 popup is opened in every window, and nothing may have changed.
@@ -111,11 +112,38 @@ class Firefox:
         if len(self.want) != 3 or kinds.count(False) != 1 or [PICKED, PICKED, False] not in self.want:
             raise RuntimeError(f"set-up went wrong: {self.want}")
 
+    def popup(self, color, click=None):
+        """Tint's popup page in the window of that colour, narrow as the popup is: [Selected, open sections]"""
+        self.chrome("""const w = windows.find(w => saved(w, "tintColor") === arg[0]);
+            const tab = w.gBrowser.selectedTab = w.gBrowser.addTab("about:blank",
+                { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+            tab.linkedBrowser.style.minWidth = tab.linkedBrowser.style.maxWidth = "380px";   // from 400 it is the tab view
+            tab.linkedBrowser.fixupAndLoadURIString(arg[1],
+                { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });""", [color, f"moz-extension://{UUID}/popup.html"])
+        time.sleep(1)
+        for handle in self.drv.window_handles:
+            self.drv.switch_to.window(handle)
+            if self.drv.current_url.startswith("moz-extension:"):
+                break
+        if click:
+            self.drv.find_element(By.CSS_SELECTOR, click).click()
+            time.sleep(0.5)
+        shown = self.drv.execute_script("""return [document.getElementById("previewHex").textContent.toLowerCase(),
+            [...document.querySelectorAll("details[open]")].map(d => d.id)];""")
+        self.drv.close()
+        self.drv.switch_to.window(self.drv.window_handles[0])
+        return shown
+
+    def expect(self, step, actual, expected):
+        print(("ok    " if actual == expected else "FAIL  ") + step, flush=True)
+        if actual != expected:
+            self.failed.append(f"{step}: expected {expected}, got {actual}")
+
     def check(self, step):
         end = time.time() + 6
         while (now := self.windows()) != self.want and time.time() < end:
             time.sleep(0.2)
-        self.report(step, now)
+        self.expect(step, now, self.want)
         self.chrome("""
             const button = ExtensionParent.apiManager.global.browserActionFor(WebExtensionPolicy.getByID(GUID).extension);
             const popup = w => w.document.querySelector("browser[webextension-view-type=popup]");
@@ -127,26 +155,27 @@ class Firefox:
                 }
                 if (!popup(w)) throw new Error("the popup did not open");
                 await sleep(500);
+                for (let i = 0; i < 40 && !saved(w, "popupState"); i++) await sleep(50);   // the last step of its start
+                if (!saved(w, "popupState")) throw new Error("the popup did not start");
                 for (const panel of w.document.querySelectorAll("panel")) if (panel.state === "open") panel.hidePopup();
             }""")
         now = self.windows()
-        self.report(f"{step}, popup opened", now)
+        self.expect(f"{step}, popup opened", now, self.want)
         self.want = now   # so that one fault does not fail the steps after it
-
-    def report(self, step, now):
-        print(("ok    " if now == self.want else "FAIL  ") + step, flush=True)
-        if now != self.want:
-            self.failed.append(f"{step}: expected {self.want}, got {now}")
 
     def restarts(self):
         self.start(restore=True)
         self.set_up()
+        state = self.popup(PICKED, click="#customSection summary")
         self.drv.quit()
         self.start(restore=True)
         self.check("Firefox restarted, windows brought back")
+        self.expect("... and the popup is as it was left", self.popup(PICKED), state)
         self.drv.quit()
         self.start(restore=False)
         time.sleep(1.5)   # the new window gets a colour of its own first
+        [[_, new, _]] = self.windows()
+        self.expect("a new window's popup knows nothing of older windows", self.popup(new), [new, ["harmonySection"]])
         self.chrome("SessionStore.restoreLastSession();")
         self.check("Firefox restarted, Restore Previous Session")
 
@@ -185,5 +214,5 @@ def run(name):
 with ThreadPoolExecutor() as pool:
     failed = [line for lines in pool.map(run, ("restarts", "live")) for line in lines]
 if failed:
-    sys.exit("FAIL: colours were lost\n" + "\n".join(failed))
-print("PASS: every window kept its colour")
+    sys.exit("FAIL\n" + "\n".join(failed))
+print("PASS: every window kept its colour, and its popup")

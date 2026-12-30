@@ -146,13 +146,6 @@ class ColorUtils {
         return palette;
     }
     
-    // Enhanced contrast calculation with WCAG standards
-    static getContrastColor(bgColor, threshold = 0.5) {
-        const rgb = this.hexToRgb(bgColor);
-        const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
-        return luminance > threshold ? '#000000' : '#ffffff';
-    }
-    
     // Calculate WCAG contrast ratio between two colors
     static getContrastRatio(color1, color2) {
         const getLuminance = (color) => {

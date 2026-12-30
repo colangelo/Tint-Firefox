@@ -3,7 +3,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["selenium>=4.20"]
 # ///
-"""Regression check of the popup's Custom Color field: a hex code can be typed key by key, and only 3 or 6 digits count.
+"""Regression check of the popup: in Custom Color a hex code can be typed key by key, and only 3 or 6 digits count; the
+tab view works on the window it is in, also after it was moved to another one.
 
 Opens Tint's popup page in a tab of a throwaway headless Firefox profile. Exit 0 = pass, 1 = a check failed."""
 import json, os, sys, time, warnings
@@ -48,9 +49,10 @@ def type_code(code):
         field.send_keys(key)
 
 
-def window_colour():
-    return drv.execute_async_script("""const done = arguments[0];
-        browser.windows.getCurrent().then(w => browser.theme.getCurrent(w.id)).then(t => done(t.colors.frame));""")
+def window_colour(window_id=None):
+    """Painted colour of a window; none given = the one the page is in"""
+    return drv.execute_async_script("""const [id, done] = arguments;
+        browser.windows.getCurrent().then(w => browser.theme.getCurrent(id ?? w.id)).then(t => done(t.colors.frame));""", window_id)
 
 
 try:
@@ -77,8 +79,23 @@ try:
 
     drv.find_element(By.CSS_SELECTOR, '#quickColors [data-color="#6699cc"]').click()
     expect("a click on a colour fills the field", shown(), ["#6699cc", "#6699cc", "#6699cc"])
+
+    old = drv.execute_async_script("const done = arguments[0]; browser.windows.getCurrent().then(w => done(w.id));")
+    before = window_colour()
+    with drv.context(drv.CONTEXT_CHROME):
+        drv.execute_script("gBrowser.replaceTabWithWindow(gBrowser.selectedTab);")
+    time.sleep(1.5)
+    current = lambda: drv.find_element(By.ID, "currentHex").get_property("textContent").lower()
+    expect("a tab view moved to a new window shows that window's colour", [current(), current() != before], [window_colour(), True])
+    drv.find_element(By.CSS_SELECTOR, '#quickColors [data-color="#3498db"]').click()
+    drv.find_element(By.ID, "applyBtn").click()
+    time.sleep(0.5)
+    expect("Apply colours the new window and not the old one", [window_colour(), window_colour(old)], ["#3498db", before])
+    drv.find_element(By.ID, "randomBtn").click()
+    time.sleep(0.5)
+    expect("Random gives it another colour and shows it", [current(), current() != "#3498db"], [window_colour(), True])
 finally:
     drv.quit()
 if failed:
     sys.exit("FAIL\n" + "\n".join(failed))
-print("PASS: hex codes can be typed, and only complete ones count")
+print("PASS: hex codes can be typed, and the tab view works on the window it is in")

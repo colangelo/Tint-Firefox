@@ -2,6 +2,16 @@
 
 All notable changes to Tint (formerly Colorful Windows Enhanced) are documented here.
 
+## [5.3.5] - 2026-12-30
+
+### Changed
+- **Tint no longer has access to your tabs**: it asked for the permission to read the address and title of every tab, and does not need it
+- **Web pages can no longer load Tint's popup files**
+
+### Fixed
+- **Open in tab works on the window it is in**: after you moved that tab to another window, Apply and Random still coloured the old one
+- **The popup no longer remembers another window's colour**: after a restart it could offer a colour you had picked for a different window in an earlier session. What you open and close in the popup now stays with its window, also after a restart
+
 ## [5.3.4] - 2026-12-30
 
 ### Changed

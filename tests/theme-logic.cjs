@@ -24,7 +24,8 @@ const browser = {
     getWindowValue: async (id, key) => { const value = saved.get(id)?.[key]; await held; check(id); return value; },
     removeWindowValue: async (id, key) => { delete saved.get(id)?.[key]; },
   },
-  runtime: { onMessage: event('message') },
+  runtime: { onMessage: event('message'), onInstalled: event('installed') },
+  storage: { local: { clear: async () => { stored = {}; } } },
   windows: {
     onCreated: event('created'), onRemoved: event('removed'),
     getAll: async () => { if (!open) throw new Error('no window list'); return open.map((id) => ({ id })); },
@@ -32,7 +33,8 @@ const browser = {
   tabs: { onCreated: event('tabCreated'), onUpdated: event('tabUpdated') },
   idle: { onStateChanged: event('idle') },
 };
-let themes;
+let themes, harmony;
+let stored = { window_3: '#6699cc', popupState_3: {} };   // storage.local, as 5.3.4 left it
 const FAST = 10;             // the scripts' timers run this many times faster
 const delays = [];           // every wait the scripts asked for, in ms
 const fastTimeout = (fn, ms) => { delays.push(ms); return setTimeout(fn, ms / FAST); };
@@ -45,6 +47,7 @@ function start() {
     vm.runInContext(read(file), context, { filename: file });
   }
   themes = vm.runInContext('themeManager.themes', context);
+  harmony = vm.runInContext('(color, type) => ColorUtils.generateHarmony(color, type)', context);
 }
 start();
 const inUse = () => themes.reduce((sum, theme) => sum + theme.usage, 0);
@@ -75,6 +78,12 @@ const contrast = (a, b) => {
   }
   assert.equal(unreadable.length, 0, `text under 4.5:1 on ${unreadable.length} colours, e.g. ${unreadable.slice(0, 5)}`);
   on.removed(1);
+
+  // Color Harmony, by the colour wheel
+  assert.deepEqual([...harmony('#ff0000', 'complementary')], ['#ff0000', '#00ffff']);
+  assert.deepEqual([...harmony('#ff0000', 'triadic')], ['#ff0000', '#00ff00', '#0000ff']);
+  assert.deepEqual([...harmony('#ff0000', 'analogous')], ['#ff0000', '#ff8000', '#ffff00', '#80ff00', '#00ff00']);
+  assert.deepEqual([...harmony('#ff0000', 'monochromatic')], ['#ff0000', '#330000', '#990000', '#ff6666', '#ffcccc']);
 
   // Pick and reset, then close: only open windows on an automatic colour count
   await on.created({ id: 2 });
@@ -164,6 +173,13 @@ const contrast = (a, b) => {
   for (const id of [300, 301, 302]) assert.equal(painted.get(id)?.frame, saved.get(id).tintColor, 'painted and saved colour differ');
   assert.equal(inUse(), 1, 'after a start with events in between, only the new window has an automatic colour');
 
+  // A new window, and Tint's own tab moved into it, ask for the colour at once
+  paints.length = 0;
+  const [, answer] = await Promise.all([on.created({ id: 304 }), colour(304)]);
+  assert.equal(paints.length, 1, 'a new window must be coloured once, also when it is asked for meanwhile');
+  assert.equal(answer.color, painted.get(304).frame, 'the answer must be the painted colour');
+  on.removed(304);
+
   // Random during the start: the saved colour must not come back over the new one
   const [random] = await during(() => [on.message({ action: 'resetWindowColor', windowId: 300 })]);
   same(await colour(300), { color: random.color, isCustom: false }, 'Random during the start must win');
@@ -220,5 +236,8 @@ const contrast = (a, b) => {
     await created;
     assert.equal(inUse(), counted, `a window closed ${id - 500} steps after it opened still holds a colour`);
   }
+  // The entries of 5.3.4 and older name windows of earlier sessions
+  on.installed({ reason: 'update' });
+  assert.deepEqual(stored, {}, 'an update must remove what older versions left in storage.local');
   console.log(`PASS: readable text on ${colours.size} colours; theme count follows the windows, also after a restart, reopen or restore; events during the start wait for it`);
 })().catch((error) => { console.error('FAIL:', error.message); process.exit(1); });

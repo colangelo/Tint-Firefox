@@ -40,27 +40,32 @@ function normalizeHex(hex) {
   return ColorUtils.normalizeHex(hex);
 }
 
+// Work on this window from now on, and show its color as Current
+async function followWindow(windowId) {
+  currentWindowId = windowId;
+  const result = await browser.runtime.sendMessage({ action: 'getWindowColor', windowId });
+  currentWindowColor = result?.color;
+  updateCurrentPreview(currentWindowColor);
+  return result;
+}
+
 // Initialize popup
 async function initialize() {
   // Set title with version from manifest
   const manifest = browser.runtime.getManifest();
   document.getElementById('popupTitle').textContent = `Tint (v${manifest.version})`;
 
-  const windows = await browser.windows.getCurrent();
-  currentWindowId = windows.id;
+  const currentColorResult = await followWindow((await browser.windows.getCurrent()).id);
 
-  // Fetch current window color from background
-  const currentColorResult = await browser.runtime.sendMessage({
-    action: 'getWindowColor',
-    windowId: currentWindowId
+  // The tab view can be moved to another window. In the toolbar popup there is no tab
+  const tab = await browser.tabs.getCurrent();
+  browser.tabs.onAttached.addListener((tabId, { newWindowId }) => {
+    if (tabId === tab?.id) followWindow(newWindowId);
   });
-  currentWindowColor = currentColorResult?.color;
-  updateCurrentPreview(currentWindowColor);
 
-  // Load saved custom color if exists
-  const saved = await browser.storage.local.get(`window_${currentWindowId}`);
-  if (saved[`window_${currentWindowId}`]) {
-    selectedColor = normalizeHex(saved[`window_${currentWindowId}`]);
+  // A picked colour is also the selected one
+  if (currentColorResult?.isCustom) {
+    selectedColor = normalizeHex(currentWindowColor);
     updateColorDisplay(selectedColor);
   } else {
     // Initialize empty preview state
@@ -302,11 +307,6 @@ function setupActionButtons() {
     if (selectedColor) {
       const normalizedColor = normalizeHex(selectedColor);
 
-      // Save to storage
-      await browser.storage.local.set({
-        [`window_${currentWindowId}`]: normalizedColor
-      });
-
       // Send message to background script
       browser.runtime.sendMessage({
         action: 'setWindowColor',
@@ -349,9 +349,6 @@ function setupActionButtons() {
 
   // Auto: randomly assign a new auto color
   randomBtn.addEventListener('click', async () => {
-    // Remove custom color from storage
-    await browser.storage.local.remove(`window_${currentWindowId}`);
-
     // Send message to background script to assign auto color
     // Returns the newly assigned color
     const result = await browser.runtime.sendMessage({
@@ -405,12 +402,10 @@ async function restoreAccordionState() {
     return;
   }
 
-  const stateKey = `popupState_${currentWindowId}`;
-  const saved = await browser.storage.local.get(stateKey);
+  const state = await browser.sessions.getWindowValue(currentWindowId, 'popupState');
 
-  if (saved[stateKey]) {
+  if (state) {
     // Restore saved per-window state
-    const state = saved[stateKey];
     accordionIds.forEach(id => {
       const details = document.getElementById(id);
       if (details) {
@@ -473,12 +468,10 @@ async function savePopupState() {
     }
   });
 
-  const stateKey = `popupState_${currentWindowId}`;
-  await browser.storage.local.set({
-    [stateKey]: {
-      accordions,
-      harmonyType: currentHarmonyType
-    }
+  // Kept with the window, so it comes back with it. Window ids do not: Firefox gives them out again after a restart
+  await browser.sessions.setWindowValue(currentWindowId, 'popupState', {
+    accordions,
+    harmonyType: currentHarmonyType
   });
 }
 

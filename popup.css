@@ -11,8 +11,6 @@
   --border-light: #ccc;
   --border-lighter: #eee;
   --border-medium: #999;
-  --btn-secondary: #e0e0e0;
-  --btn-secondary-hover: #d0d0d0;
   --btn-hover: #f0f0f0;
   --selection-color: #333;
   --checkerboard-color: #eee;
@@ -30,8 +28,6 @@
     --border-light: #555;
     --border-lighter: #333;
     --border-medium: #777;
-    --btn-secondary: #3a3a3a;
-    --btn-secondary-hover: #4a4a4a;
     --btn-hover: #3a3a3a;
     --selection-color: #fff;
     --checkerboard-color: #444;
@@ -400,15 +396,6 @@ details > button {
 
 .primary:hover {
   background: #45a049;
-}
-
-.secondary {
-  background: var(--btn-secondary);
-  color: var(--text-primary);
-}
-
-.secondary:hover {
-  background: var(--btn-secondary-hover);
 }
 
 .current-btn {

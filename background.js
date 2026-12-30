@@ -56,15 +56,14 @@ class ThemeManager {
 
     // customColor: a colour the user picked. automaticTheme: the theme to give an automatic window back; none = the next one
     async applyTheme(windowId, customColor = null, automaticTheme = null) {
-        let color, textColor = '#111';
+        let color;
 
         // The window gives back the theme it had, or that theme counts as in use for good
         this.freeTheme(windowId);
         
         if (customColor) {
             color = customColor;
-            textColor = ColorUtils.getAccessibleTextColor(color);
-            this.customColors.set(windowId, { color, textColor });
+            this.customColors.set(windowId, color);
         } else {
             const theme = automaticTheme ?? this.getNextTheme();
             color = theme.color;
@@ -73,7 +72,13 @@ class ThemeManager {
             this.windowThemes.set(windowId, theme);
         }
 
-        await paintWindow(windowId, color, textColor);
+        try {
+            await paintWindow(windowId, color);
+        } catch (error) {
+            // The window has been closed meanwhile: nothing else would give its theme back
+            this.freeTheme(windowId);
+            throw error;
+        }
 
         // Persist color for this window across restarts. The mark goes first: restoreReusedWindow must never
         // take a value that is being saved right now for an old one
@@ -100,14 +105,15 @@ class ThemeManager {
         if (run === RUN) return;
         const picked = this.customColors.get(windowId);
         if (picked) {
-            await this.applyTheme(windowId, picked.color);   // picked in this session: it wins, and is saved again
+            await this.applyTheme(windowId, picked);   // picked in this session: it wins, and is saved again
         } else {
             await this.restoreTheme(windowId);
         }
     }
 
-    hasColour(windowId) {
-        return this.customColors.has(windowId) || this.windowThemes.has(windowId);
+    // The colour Tint gave this window, picked or automatic; undefined if it gave none yet
+    colourOf(windowId) {
+        return this.customColors.get(windowId) ?? this.windowThemes.get(windowId)?.color;
     }
 
     freeTheme(windowId) {
@@ -123,7 +129,8 @@ class ThemeManager {
 // Initialize theme manager
 const themeManager = new ThemeManager();
 
-function paintWindow(windowId, color, textColor) {
+function paintWindow(windowId, color) {
+    const textColor = ColorUtils.getAccessibleTextColor(color);
     return browser.theme.update(windowId, {
         colors: {
             frame: color,
@@ -151,31 +158,25 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
     if (message.action === 'setWindowColor') {
         await themeManager.applyTheme(message.windowId, message.color);
     } else if (message.action === 'resetWindowColor') {
-        // Clear any custom color and persisted color
-        themeManager.customColors.delete(message.windowId);
-        await browser.sessions.removeWindowValue(message.windowId, 'tintColor');
         await themeManager.applyTheme(message.windowId);
         // Return the newly assigned color
-        const theme = themeManager.windowThemes.get(message.windowId);
-        return { color: theme?.color };
+        return { color: themeManager.colourOf(message.windowId) };
     } else if (message.action === 'getWindowColor') {
-        if (!themeManager.hasColour(message.windowId)) {
+        if (!themeManager.colourOf(message.windowId)) {
             // Not coloured yet. An error must not keep the popup from opening
             await colourWindow(message.windowId).catch(console.error);
         }
-        const custom = themeManager.customColors.get(message.windowId);
-        if (custom) {
-            return { color: custom.color, isCustom: true };
-        }
-        const theme = themeManager.windowThemes.get(message.windowId);
-        return { color: theme?.color, isCustom: false };
+        return {
+            color: themeManager.colourOf(message.windowId),
+            isCustom: themeManager.customColors.has(message.windowId)
+        };
     }
 });
 
 // Window event handlers
 browser.windows.onCreated.addListener(async window => {
     await started;
-    if (themeManager.hasColour(window.id)) {
+    if (themeManager.colourOf(window.id)) {
         // The start has coloured it. Its saved values can have come in after that
         await themeManager.restoreReusedWindow(window.id);
     } else {
@@ -203,31 +204,21 @@ browser.windows.onRemoved.addListener(windowId => {
     themeManager.freeTheme(windowId);
 });
 
-// Sleep/wake theme restoration — reapply all themes after macOS discards GPU context
-async function reapplyAllThemes() {
+// Paint all windows again, after Firefox or macOS dropped their colours. pause: ms to wait after each window
+async function reapplyAllThemes(pause = 0) {
     await started;
-    const windows = await browser.windows.getAll();
-    for (const window of windows) {
-        // Check in-memory custom colors first
-        const custom = themeManager.customColors.get(window.id);
-        if (custom) {
-            await paintWindow(window.id, custom.color, custom.textColor);
-            await new Promise(r => setTimeout(r, 200));
-            continue;
+    for (const { id } of await browser.windows.getAll()) {
+        const color = themeManager.colourOf(id);
+        try {
+            if (color) {
+                await paintWindow(id, color);
+            } else {
+                await themeManager.restoreTheme(id);
+            }
+        } catch {
+            continue;   // closed since the list was made; the windows after it still need their colour
         }
-
-        // Check in-memory tracked themes
-        const tracked = themeManager.windowThemes.get(window.id);
-        if (tracked) {
-            await paintWindow(window.id, tracked.color, ColorUtils.getAccessibleTextColor(tracked.color));
-            await new Promise(r => setTimeout(r, 200));
-            continue;
-        }
-
-        // Fall back to session storage
-        if (await themeManager.restoreTheme(window.id)) {
-            await new Promise(r => setTimeout(r, 200));
-        }
+        if (pause) await new Promise(r => setTimeout(r, pause));
     }
 }
 
@@ -248,7 +239,7 @@ const started = initializeAllWindows().catch(console.error);
 // Sleep/wake handler — reapply themes after macOS discards GPU context
 browser.idle.onStateChanged.addListener((state) => {
     if (state === 'active') {
-        setTimeout(reapplyAllThemes, 2000);
+        setTimeout(() => reapplyAllThemes(200), 2000);
     }
 });
 
@@ -260,5 +251,6 @@ let globalThemeTimer = null;
 browser.theme.onUpdated.addListener(({ windowId }) => {
     if (windowId) return;
     clearTimeout(globalThemeTimer);
-    globalThemeTimer = setTimeout(reapplyAllThemes, 300);
+    // No pause: every window has the other theme until its turn
+    globalThemeTimer = setTimeout(() => reapplyAllThemes(), 300);
 });

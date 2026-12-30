@@ -15,9 +15,9 @@ default:
 package:
     ./package.sh
 
-# Regression checks, side by side: colour logic (Node), and two in headless Firefox: global theme changes and restarts
+# Regression checks, side by side: colour logic (Node), and three in headless Firefox: global theme changes, restarts, popup
 [parallel]
-test: test-logic test-theme test-restart
+test: test-logic test-theme test-restart test-popup
 
 # Text contrast, theme counting, events during the start (Node, no browser)
 test-logic:
@@ -30,6 +30,10 @@ test-theme:
 # Window colours survive a real Firefox restart, and Tint switched off and on, updated or killed
 test-restart:
     uv run -q --script tests/restart/run.py
+
+# Hex codes can be typed into the popup, and Apply colours the window
+test-popup:
+    uv run -q --script tests/popup/run.py
 
 # Lint the extension with web-ext (same check CI runs)
 lint: lint-paths

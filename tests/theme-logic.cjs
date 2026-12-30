@@ -33,10 +33,14 @@ const browser = {
   idle: { onStateChanged: event('idle') },
 };
 let themes;
+const FAST = 10;             // the scripts' timers run this many times faster
+const delays = [];           // every wait the scripts asked for, in ms
+const fastTimeout = (fn, ms) => { delays.push(ms); return setTimeout(fn, ms / FAST); };
+const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms / FAST + 20));
 // A fresh start of the background scripts, as after a browser restart or a crash: only `saved` survives.
 // Firefox sends no event for it, so none is sent here; every message waits until the start is done
 function start() {
-  const context = vm.createContext({ setTimeout, clearTimeout, browser, console: { error() {} } });
+  const context = vm.createContext({ setTimeout: fastTimeout, clearTimeout, browser, console: { error() {} } });
   for (const file of JSON.parse(read('manifest.json')).background.scripts) {
     vm.runInContext(read(file), context, { filename: file });
   }
@@ -112,7 +116,7 @@ const contrast = (a, b) => {
   assert.equal(inUse(), 2, 'reopened and new automatic windows count once each');
 
   // Restore Previous Session into open windows: Firefox swaps the saved values, then reports a tab
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+  const settle = () => after(100);
   await on.message({ action: 'setWindowColor', windowId: 201, color: '#abcdef' });
   const untouched = (await colour(202)).color;
   await on.created({ id: 203 });
@@ -171,5 +175,50 @@ const contrast = (a, b) => {
   start();
   same(await colour(301), { color: '#abcdef', isCustom: true }, 'after a failed start the popup must get the saved colour');
   same(await colour(303), { color: undefined, isCustom: false }, 'the popup must get an answer for a window that cannot be coloured');
+  // Another extension's global theme, and waking up: Firefox dropped every window's colours. Tint paints them all again,
+  // picked, automatic and one it has no memory of, although a window in the list has been closed
+  saved.clear();
+  failing.clear();
+  open = [400, 401];
+  start();
+  await on.message({ action: 'setWindowColor', windowId: 400, color: '#2d3436' });
+  await colour(401);
+  saved.set(403, { tintColor: '#fedcba', tintAutomatic: false, tintRun: 0.5 });
+  open = [400, 402, 401, 403];
+  failing.add(402);
+  const before = new Map([[400, painted.get(400)], [401, painted.get(401)]]);
+  for (const [what, event, waits] of [
+    ['a global theme change', () => on.themeUpdated({}), [300]],
+    ['a global theme change', () => { on.themeUpdated({}); on.themeUpdated({}); }, [300, 300]],
+    ['waking up', () => on.idle('active'), [2000, 200, 200, 200]],
+  ]) {
+    painted.clear();
+    delays.length = 0;
+    event();
+    await after(waits.reduce((sum, ms) => sum + ms, 0));
+    assert.deepEqual(delays, waits, `after ${what} the windows must be painted one after the other, with a pause only after waking up`);
+    for (const [id, colours] of before) assert.deepEqual({ ...painted.get(id) }, { ...colours }, `after ${what} window ${id} must look as before`);
+    assert.equal(painted.get(403)?.frame, '#fedcba', `after ${what} a window without memory must get its saved colour`);
+  }
+  for (const { frame, toolbar, tab_background_text: tab, toolbar_text: text } of painted.values()) {
+    assert.equal(toolbar, frame, 'toolbar and frame must have the same colour');
+    assert.ok(contrast(frame, tab) >= 4.5 && contrast(frame, text) >= 4.5, `unreadable text on ${frame}`);
+  }
+  painted.clear();
+  on.themeUpdated({ windowId: 400 });
+  on.idle('idle');
+  await after(2000 + 200 * open.length);
+  assert.equal(painted.size, 0, "a window's own theme change, or going idle, must not start a repaint");
+
+  // A window closed at any moment while it gets its colour does not count
+  const counted = inUse();
+  for (let id = 500; id < 520; id++) {
+    const created = on.created({ id }).catch(() => {});
+    for (let tick = 500; tick < id; tick++) await null;
+    failing.add(id);
+    on.removed(id);
+    await created;
+    assert.equal(inUse(), counted, `a window closed ${id - 500} steps after it opened still holds a colour`);
+  }
   console.log(`PASS: readable text on ${colours.size} colours; theme count follows the windows, also after a restart, reopen or restore; events during the start wait for it`);
 })().catch((error) => { console.error('FAIL:', error.message); process.exit(1); });

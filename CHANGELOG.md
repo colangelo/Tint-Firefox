@@ -2,6 +2,15 @@
 
 All notable changes to Tint (formerly Colorful Windows Enhanced) are documented here.
 
+## [5.3.4] - 2026-12-30
+
+### Changed
+- **All colours are back at once after a theme change**: when Dark Reader switched the browser theme, Tint gave the windows their colours back one by one, five a second. With 20 windows that took over 4 seconds; now less than one
+
+### Fixed
+- **No window stays black when another one closes**: Dark Reader switches the browser theme, Tint paints all windows again, and a window closed at that moment used to stop it halfway
+- **Hex codes can be typed**: `#123456` typed into Custom Color turned into `#112233456`, so only pasting worked. A code with 4 or 5 digits is no longer accepted; it could paint the window black
+
 ## [5.3.3] - 2026-12-30
 
 ### Fixed

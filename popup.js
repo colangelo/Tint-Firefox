@@ -146,7 +146,11 @@ function selectColor(color, isPreset = false) {
 function updateColorDisplay(color) {
   const normalizedColor = normalizeHex(color);
   document.getElementById('colorPicker').value = normalizedColor;
-  document.getElementById('colorValue').value = normalizedColor;
+  // A field that already says this colour stays as it is: #123 must not turn into #112233 while someone types #123456
+  const colorValue = document.getElementById('colorValue');
+  if (normalizeHex(colorValue.value) !== normalizedColor) {
+    colorValue.value = normalizedColor;
+  }
   updatePreview(normalizedColor);
 }
 
@@ -245,10 +249,8 @@ function setupColorPicker() {
 
   colorValue.addEventListener('input', (e) => {
     const color = e.target.value;
-    if (/^#[0-9A-F]{3,6}$/i.test(color)) {
-      const normalizedColor = normalizeHex(color);
-      colorPicker.value = normalizedColor;
-      selectColor(normalizedColor, false);
+    if (/^#([0-9A-F]{3}|[0-9A-F]{6})$/i.test(color)) {
+      selectColor(color, false);
     }
   });
 }

@@ -26,6 +26,9 @@ const DEFAULT_THEMES = [
     '#a55eea', '#8c7ae6', '#fd79a8', '#e84393'
 ];
 
+// Marks what this run of Tint saved. A saved value with another mark was put back by Firefox from an earlier session.
+const RUN = Math.random();
+
 class ThemeManager {
     constructor() {
         this.themes = DEFAULT_THEMES.map(color => ({
@@ -72,7 +75,9 @@ class ThemeManager {
 
         await paintWindow(windowId, color, textColor);
 
-        // Persist color for this window across restarts
+        // Persist color for this window across restarts. The mark goes first: restoreReusedWindow must never
+        // take a value that is being saved right now for an old one
+        await browser.sessions.setWindowValue(windowId, 'tintRun', RUN);
         await browser.sessions.setWindowValue(windowId, 'tintColor', color);
         await browser.sessions.setWindowValue(windowId, 'tintAutomatic', !customColor);
     }
@@ -86,6 +91,23 @@ class ThemeManager {
         const theme = automatic ? this.themes.find(t => t.color === color) : null;
         await this.applyTheme(windowId, theme ? null : color, theme);
         return true;
+    }
+
+    // Restore Previous Session puts its first window into the one already open. Firefox then swaps the saved values
+    // without a windows.onCreated, so the window would keep the colour it got at the start.
+    async restoreReusedWindow(windowId) {
+        const run = await browser.sessions.getWindowValue(windowId, 'tintRun');
+        if (run === RUN) return;
+        const picked = this.customColors.get(windowId);
+        if (picked) {
+            await this.applyTheme(windowId, picked.color);   // picked in this session: it wins, and is saved again
+        } else {
+            await this.restoreTheme(windowId);
+        }
+    }
+
+    hasColour(windowId) {
+        return this.customColors.has(windowId) || this.windowThemes.has(windowId);
     }
 
     freeTheme(windowId) {
@@ -116,8 +138,16 @@ function paintWindow(windowId, color, textColor) {
     });
 }
 
+// Give a window its saved colour, or the next automatic one if it has none
+async function colourWindow(windowId) {
+    if (!await themeManager.restoreTheme(windowId)) {
+        await themeManager.applyTheme(windowId);
+    }
+}
+
 // Message handler for color picker (popup and full-page color picker)
 browser.runtime.onMessage.addListener(async (message, sender) => {
+    await started;
     if (message.action === 'setWindowColor') {
         await themeManager.applyTheme(message.windowId, message.color);
     } else if (message.action === 'resetWindowColor') {
@@ -129,28 +159,45 @@ browser.runtime.onMessage.addListener(async (message, sender) => {
         const theme = themeManager.windowThemes.get(message.windowId);
         return { color: theme?.color };
     } else if (message.action === 'getWindowColor') {
-        // Return current color for the window
+        if (!themeManager.hasColour(message.windowId)) {
+            // Not coloured yet. An error must not keep the popup from opening
+            await colourWindow(message.windowId).catch(console.error);
+        }
         const custom = themeManager.customColors.get(message.windowId);
         if (custom) {
             return { color: custom.color, isCustom: true };
         }
-        let theme = themeManager.windowThemes.get(message.windowId);
-        if (!theme) {
-            // Window not initialized yet, apply theme now
-            await themeManager.applyTheme(message.windowId);
-            theme = themeManager.windowThemes.get(message.windowId);
-        }
+        const theme = themeManager.windowThemes.get(message.windowId);
         return { color: theme?.color, isCustom: false };
     }
 });
 
 // Window event handlers
 browser.windows.onCreated.addListener(async window => {
-    // A reopened window, or one from "Restore Previous Session", comes back with its saved colour
-    if (!await themeManager.restoreTheme(window.id)) {
-        await themeManager.applyTheme(window.id);
+    await started;
+    if (themeManager.hasColour(window.id)) {
+        // The start has coloured it. Its saved values can have come in after that
+        await themeManager.restoreReusedWindow(window.id);
+    } else {
+        // A reopened window, or one from "Restore Previous Session", comes back with its saved colour
+        await colourWindow(window.id);
     }
 });
+
+// A restored session shows up in an open window as a new tab, or as a new address in the tab that was there.
+// One look per window and 100 ms, however many tabs come back.
+const windowsToCheck = new Set();
+function checkReusedWindow(windowId) {
+    if (windowsToCheck.has(windowId)) return;
+    windowsToCheck.add(windowId);
+    setTimeout(async () => {
+        await started;
+        windowsToCheck.delete(windowId);
+        themeManager.restoreReusedWindow(windowId).catch(() => {});   // the window can be closed by now
+    }, 100);
+}
+browser.tabs.onCreated.addListener(tab => checkReusedWindow(tab.windowId));
+browser.tabs.onUpdated.addListener((tabId, change, tab) => checkReusedWindow(tab.windowId), { properties: ['url'] });
 
 browser.windows.onRemoved.addListener(windowId => {
     themeManager.freeTheme(windowId);
@@ -158,6 +205,7 @@ browser.windows.onRemoved.addListener(windowId => {
 
 // Sleep/wake theme restoration — reapply all themes after macOS discards GPU context
 async function reapplyAllThemes() {
+    await started;
     const windows = await browser.windows.getAll();
     for (const window of windows) {
         // Check in-memory custom colors first
@@ -183,16 +231,19 @@ async function reapplyAllThemes() {
     }
 }
 
-// Startup handlers
+// The start: runs once each time this script loads. Firefox sends no onStartup or onInstalled when Tint is switched on
+// again, allowed in private windows, or started again after a crash.
+// Everything that can arrive meanwhile waits for `started`. It never fails: one window's error, or a failed start, must
+// not keep the other windows or the popup from working.
 async function initializeAllWindows() {
     const windows = await browser.windows.getAll();
     // Saved colours first, so that a window without one does not get a colour another window is about to take back
-    const restored = await Promise.all(windows.map(window => themeManager.restoreTheme(window.id)));
-    await Promise.all(windows.filter((_, i) => !restored[i]).map(window => themeManager.applyTheme(window.id)));
+    const restored = await Promise.allSettled(windows.map(window => themeManager.restoreTheme(window.id)));
+    // Only a window that surely has no saved colour gets a new one, which is saved
+    await Promise.allSettled(windows.filter((_, i) => restored[i].value === false)
+        .map(window => themeManager.applyTheme(window.id)));
 }
-
-browser.runtime.onStartup.addListener(initializeAllWindows);
-browser.runtime.onInstalled.addListener(initializeAllWindows);
+const started = initializeAllWindows().catch(console.error);
 
 // Sleep/wake handler — reapply themes after macOS discards GPU context
 browser.idle.onStateChanged.addListener((state) => {

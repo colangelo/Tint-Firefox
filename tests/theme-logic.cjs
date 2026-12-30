@@ -9,25 +9,34 @@ const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 const painted = new Map();   // windowId -> colours of the last theme.update
+const paints = [];           // windowId of every theme.update
 const on = {};               // event name -> listener
 const event = (name) => ({ addListener: (fn) => { on[name] = fn; } });
 const saved = new Map();     // what Firefox keeps per window over a restart: windowId -> { key: value }
 let open = [];               // ids of the open windows
+const failing = new Set();   // windows for which every call fails, as for one that was just closed
+let held = null;             // a promise that holds back the answer to every read of a saved value
+const check = (id) => { if (failing.has(id)) throw new Error(`Invalid window ID: ${id}`); };
 const browser = {
-  theme: { update: async (id, theme) => { painted.set(id, theme.colors); }, onUpdated: event('themeUpdated') },
+  theme: { update: async (id, theme) => { check(id); painted.set(id, theme.colors); paints.push(id); }, onUpdated: event('themeUpdated') },
   sessions: {
-    setWindowValue: async (id, key, value) => { saved.set(id, { ...saved.get(id), [key]: value }); },
-    getWindowValue: async (id, key) => saved.get(id)?.[key],
+    setWindowValue: async (id, key, value) => { check(id); saved.set(id, { ...saved.get(id), [key]: value }); },
+    getWindowValue: async (id, key) => { const value = saved.get(id)?.[key]; await held; check(id); return value; },
     removeWindowValue: async (id, key) => { delete saved.get(id)?.[key]; },
   },
-  runtime: { onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
-  windows: { onCreated: event('created'), onRemoved: event('removed'), getAll: async () => open.map((id) => ({ id })) },
+  runtime: { onMessage: event('message') },
+  windows: {
+    onCreated: event('created'), onRemoved: event('removed'),
+    getAll: async () => { if (!open) throw new Error('no window list'); return open.map((id) => ({ id })); },
+  },
+  tabs: { onCreated: event('tabCreated'), onUpdated: event('tabUpdated') },
   idle: { onStateChanged: event('idle') },
 };
 let themes;
-// A fresh start of the background scripts, as after a browser restart: only `saved` survives
+// A fresh start of the background scripts, as after a browser restart or a crash: only `saved` survives.
+// Firefox sends no event for it, so none is sent here; every message waits until the start is done
 function start() {
-  const context = vm.createContext({ setTimeout, clearTimeout, browser });
+  const context = vm.createContext({ setTimeout, clearTimeout, browser, console: { error() {} } });
   for (const file of JSON.parse(read('manifest.json')).background.scripts) {
     vm.runInContext(read(file), context, { filename: file });
   }
@@ -83,7 +92,6 @@ const contrast = (a, b) => {
   const old = saved.get(5).tintColor;
   open = [100, 3, 4, 5, ...Array.from({ length: 30 }, (_, i) => 101 + i)];
   start();
-  await on.startup();
   const same = (actual, expected, message) => assert.deepEqual({ ...actual }, expected, message);
   same(await colour(3), { color: automatic, isCustom: false }, 'an automatic colour must still be automatic after a restart');
   same(await colour(4), { color: '#123456', isCustom: true }, 'a picked colour must still be picked after a restart');
@@ -102,5 +110,66 @@ const contrast = (a, b) => {
   same(await colour(201), { color: automatic, isCustom: false }, 'a reopened window must keep its automatic colour');
   assert.notEqual((await colour(202)).color, automatic, 'a new window got the colour of a reopened one');
   assert.equal(inUse(), 2, 'reopened and new automatic windows count once each');
-  console.log(`PASS: readable text on ${colours.size} colours; theme count follows the windows, also after a restart or a reopen`);
+
+  // Restore Previous Session into open windows: Firefox swaps the saved values, then reports a tab
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+  await on.message({ action: 'setWindowColor', windowId: 201, color: '#abcdef' });
+  const untouched = (await colour(202)).color;
+  await on.created({ id: 203 });
+  const old203 = themes.find((theme) => theme.usage === 0).color;
+  saved.set(201, { tintColor: '#654321', tintAutomatic: false, tintRun: 0.5 });
+  saved.set(203, { tintColor: old203, tintAutomatic: true });   // saved by 5.3.2, which had no mark
+  await on.message({ action: 'resetWindowColor', windowId: 200 });
+  saved.set(200, { tintColor: '#654321', tintAutomatic: false, tintRun: 0.5 });
+  on.tabUpdated(1, { url: 'about:blank' }, { windowId: 200 });
+  for (const windowId of [201, 202, 203]) on.tabCreated({ windowId });
+  await settle();
+  same(await colour(200), { color: '#654321', isCustom: true }, 'a session restored into an open window must bring its picked colour');
+  assert.equal(painted.get(200).frame, '#654321', 'the restored colour must be painted');
+  same(await colour(201), { color: '#abcdef', isCustom: true }, 'a colour picked before the restore must win');
+  assert.equal(saved.get(201).tintColor, '#abcdef', 'the colour that won must be saved again');
+  same(await colour(202), { color: untouched, isCustom: false }, 'a new tab must not change the colour');
+  same(await colour(203), { color: old203, isCustom: false }, 'a session restored into an open window must bring its automatic colour');
+  assert.equal(inUse(), 2, 'windows with a restored automatic colour count once each');
+  // Everything at once while a start is still reading the saved colours; 303 closes meanwhile
+  const during = async (events) => {
+    let release;
+    held = new Promise((resolve) => { release = resolve; });
+    painted.clear();
+    paints.length = 0;
+    start();
+    const answers = events();
+    await settle();
+    release();
+    return Promise.all(answers);
+  };
+  saved.clear();
+  saved.set(300, { tintColor: '#123456', tintAutomatic: false, tintRun: 0.5 });
+  saved.set(301, { tintColor: automatic, tintAutomatic: true, tintRun: 0.5 });
+  open = [303, 300, 301, 302];
+  failing.add(303);
+  const [first] = await during(() => [
+    colour(300),
+    on.created({ id: 302 }),
+    on.message({ action: 'setWindowColor', windowId: 301, color: '#abcdef' }),
+    on.tabCreated({ windowId: 301 }),
+  ]);
+  same(first, { color: '#123456', isCustom: true }, 'a popup opened during the start must get the saved colour');
+  same(await colour(301), { color: '#abcdef', isCustom: true }, 'a colour picked during the start must win');
+  assert.equal(paints.filter((id) => id === 302).length, 1, 'a window created during the start must be coloured once');
+  for (const id of [300, 301, 302]) assert.equal(painted.get(id)?.frame, saved.get(id).tintColor, 'painted and saved colour differ');
+  assert.equal(inUse(), 1, 'after a start with events in between, only the new window has an automatic colour');
+
+  // Random during the start: the saved colour must not come back over the new one
+  const [random] = await during(() => [on.message({ action: 'resetWindowColor', windowId: 300 })]);
+  same(await colour(300), { color: random.color, isCustom: false }, 'Random during the start must win');
+  assert.equal(painted.get(300).frame, random.color, 'Random during the start must be painted');
+
+  // A start that fails as a whole: the popup still works, and still finds the saved colour
+  held = null;
+  open = null;
+  start();
+  same(await colour(301), { color: '#abcdef', isCustom: true }, 'after a failed start the popup must get the saved colour');
+  same(await colour(303), { color: undefined, isCustom: false }, 'the popup must get an answer for a window that cannot be coloured');
+  console.log(`PASS: readable text on ${colours.size} colours; theme count follows the windows, also after a restart, reopen or restore; events during the start wait for it`);
 })().catch((error) => { console.error('FAIL:', error.message); process.exit(1); });

@@ -15,10 +15,21 @@ default:
 package:
     ./package.sh
 
-# Regression checks: text contrast and theme counting (Node), then global theme changes (Dark Reader) in headless Firefox
-test:
+# Regression checks, side by side: colour logic (Node), and two in headless Firefox: global theme changes and restarts
+[parallel]
+test: test-logic test-theme test-restart
+
+# Text contrast, theme counting, events during the start (Node, no browser)
+test-logic:
     node tests/theme-logic.cjs
-    uv run -q --script tests/global-theme-repro/run.py
+
+# Window colours survive another extension's global theme (Dark Reader)
+test-theme:
+    SE_AVOID_STATS=true uv run -q --script tests/global-theme-repro/run.py
+
+# Window colours survive a real Firefox restart, and Tint switched off and on, updated or killed
+test-restart:
+    uv run -q --script tests/restart/run.py
 
 # Lint the extension with web-ext (same check CI runs)
 lint: lint-paths

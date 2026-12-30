@@ -2,6 +2,12 @@
 
 All notable changes to Tint (formerly Colorful Windows Enhanced) are documented here.
 
+## [5.3.3] - 2026-12-30
+
+### Fixed
+- **Restore Previous Session brings every colour back**: the window that is already open gets the colour of the old window whose tabs it receives. A colour you picked for it since the start is kept
+- **Colours come back when Tint starts again**: all windows lost their colour when Tint was switched off and on, or allowed in private windows. Opening the popup then replaced a picked colour with a new one, also after a crash of Tint's process
+
 ## [5.3.2] - 2026-12-27
 
 ### Fixed

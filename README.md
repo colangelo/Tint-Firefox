@@ -1,19 +1,12 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
-    <img src="assets/icon-light.png" alt="Tint icon: five window cards, one per colour" width="128">
-  </picture>
-  <br>
-  Tint
-</h1>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/tint-header-dark.svg"><img src="assets/tint-header-light.svg" height="96" alt="Tint"></picture></p>
+
+<p align="center">A Firefox extension that gives every browser window its own colour, so you can tell your windows apart at a glance.</p>
 
 <p align="center">
   <a href="https://addons.mozilla.org/firefox/addon/colorful-windows-enhanced/"><img src="https://img.shields.io/amo/v/colorful-windows-enhanced?label=Firefox%20Add-ons" alt="Firefox Add-ons version"></a>
   <a href="https://addons.mozilla.org/firefox/addon/colorful-windows-enhanced/"><img src="https://img.shields.io/amo/rating/colorful-windows-enhanced" alt="Rating"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT licence"></a>
 </p>
-
-A Firefox extension that gives every browser window its own colour, so you can tell your windows apart at a glance.
 
 <p align="center">
   <picture>
@@ -53,11 +46,11 @@ Firefox removes a temporary add-on when it restarts.
 ## Build and test
 
 There is nothing to compile: Firefox runs the files as they are. With [just](https://github.com/casey/just),
-[Node.js](https://nodejs.org) (for `web-ext`) and [uv](https://docs.astral.sh/uv/) (for the test):
+[Node.js](https://nodejs.org) (for `web-ext`) and [uv](https://docs.astral.sh/uv/) (for the tests):
 
 ```bash
 just lint      # web-ext lint, the same check the release workflow runs
-just test      # readable text on every colour; colours survive another extension's theme change (headless Firefox)
+just test      # readable text on every colour; colours survive restarts and another extension's theme change (headless Firefox)
 just package   # build the .xpi and the source archive
 ```
 
